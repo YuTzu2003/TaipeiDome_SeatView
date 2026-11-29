@@ -1,0 +1,21 @@
+:root {
+  --color-bg: #101419;
+  --color-surface: #181e24;
+  --color-surface-raised: #202830;
+  --color-line: #303b43;
+  --color-text: #f1f2ec;
+  --color-muted: #a4adb1;
+  --color-subtle: #77858b;
+  --color-accent: #e6ff76;
+  --color-accent-ink: #172014;
+  --color-b1: #389fe4;
+  --color-l2: #77b735;
+  --color-vip: #d53f79;
+  --color-l4: #f2943e;
+  --color-l5: #d79a52;
+  --font-body: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --font-display: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 22px;
+}

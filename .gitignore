@@ -1,0 +1,31 @@
+# Dependencies and generated output
+node_modules/
+dist/
+.vite/
+coverage/
+playwright-report/
+test-results/
+
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+*.local
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+tmp/
+temp/
+
+# Editor, OS, and agent caches
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.codegraph/
+.codex/
+.agents/
+.gemini/
+.antigravity/
