@@ -1,6 +1,7 @@
 <script>
 import { ref, reactive, computed, toRef, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { createVenue } from './venue-scene.js';
+import { tierHeightOffset } from './venue-layout.js';
 
 const colors = { b1:'#389fe4', l2:'#77b735', vip:'#d53f79', l4:'#f2943e', l5:'#d79a52', accent:'#e6ff76' };
 const tiers = [
@@ -39,8 +40,9 @@ export default {
     const sceneBadge=computed(()=>({venue:'空場模型',baseball:'棒球比賽示意',concert:'演唱會示意'})[state.sceneMode]);
     const roofState=computed(()=>state.zoom<1.1?'完整屋頂':state.zoom<2.2?'屋頂漸透':state.zoom<5?'透視場內':'近看座椅');
     const viewTag=computed(()=>state.step==='overview'?`${roofState.value} · ${sceneBadge.value}`:state.step==='map'?'官方分區對位':state.seatDetail?'黑白座椅模型':state.seatPov?`${state.sectionId} 區 · 樣本 ${state.row} 排 / ${state.seat} 格`:`${state.sectionId} 區 · 座位樣本格`);
-    const sceneCaption=computed(()=>state.step==='overview'?'從完整屋頂往內縮放；靠近後屋頂漸透，點選看台可一路放大到座椅。':state.step==='map'?'選擇官方分區，3D 模型將使用相同的區域定位。':state.seatDetail?'近看椅背、椅墊、扶手與空白號碼牌；此處沒有真實座號。':'視角依分區與樣本位置計算；逐席座號仍待實際座位表校準。');
-    let ctx,venue,observer,transitionTimer,finishTimer,simulationTimer;
+    const sceneCaption=computed(()=>state.step==='overview'?'從屋頂與周邊街道示意往內縮放；靠近後透視場內，再放大到看台座椅。':state.step==='map'?'選擇官方分區，3D 模型將使用相同的區域定位。':state.seatDetail?'近看椅背、椅墊、扶手與空白號碼牌；此處沒有真實座號。':'視角依分區與樣本位置計算；逐席座號仍待實際座位表校準。');
+    let ctx,venue,observer,transitionTimer,finishTimer,animationFrame,lastFrame=0,lastRender=0;
+    const cameraView={yaw:0,pitch:0,zoom:1};
     function size(){return {w:frame.value.clientWidth,h:frame.value.clientHeight};}
     function polygon(points,fill,stroke,width=1){if(points.some(p=>!p))return;ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();if(fill){ctx.fillStyle=fill;ctx.fill();}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=width;ctx.stroke();}}
     function roundedRect(x,y,w,h,r,fill){ctx.fillStyle=fill;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();}
@@ -48,7 +50,7 @@ export default {
       const section=state.section,angle=section.angle*Math.PI/180;
       const rx=section.tier.rx+(state.row-1)*.66+.52,rz=section.tier.rz+(state.row-1)*.71+.55;
       return {x:Math.sin(angle)*(rx-.45)+(state.seat-6.5)*.53*Math.cos(angle),
-        y:section.tier.height+(state.row-1)*.72+2.05,
+        y:section.tier.height+tierHeightOffset(section.tier.id,angle)+(state.row-1)*.72+2.05,
         z:Math.cos(angle)*(rz-.45)-7-(state.seat-6.5)*.53*Math.sin(angle)};
     }
   function drawMap() {
@@ -104,7 +106,7 @@ export default {
     function draw(){
       if(!venue||!mapCanvas.value.width)return;
       if(is3d.value){
-        if(state.step==='overview')venue.renderOverview(state.yaw,state.pitch,state.zoom,state.sectionId);
+        if(state.step==='overview')venue.renderOverview(cameraView.yaw,cameraView.pitch,cameraView.zoom,state.sectionId);
         else if(state.seatDetail){
           const seatPoint=cameraForSeat(),angle=state.section.angle*Math.PI/180;
           const rx=state.section.tier.rx+(state.row-1)*.66,rz=state.section.tier.rz+(state.row-1)*.71;
@@ -113,31 +115,45 @@ export default {
           const tangentX=rx*Math.cos(angle)/tangentLength,tangentZ=-rz*Math.sin(angle)/tangentLength;
           const outwardX=(Math.sin(angle)/rx)/normalLength,outwardZ=(Math.cos(angle)/rz)/normalLength;
           const beside={x:seatPoint.x+tangentX*4+outwardX*.4,y:seatPoint.y+.8,z:seatPoint.z+tangentZ*4+outwardZ*.4};
-          venue.renderSeat(beside,{x:seatPoint.x,y:seatPoint.y-.1,z:seatPoint.z},state.yaw,state.pitch,state.zoom);
-        }else venue.renderSeat(cameraForSeat(),{x:0,y:1,z:0},state.yaw,state.pitch,state.zoom);
+          venue.renderSeat(beside,{x:seatPoint.x,y:seatPoint.y-.1,z:seatPoint.z},cameraView.yaw,cameraView.pitch,cameraView.zoom);
+        }else venue.renderSeat(cameraForSeat(),{x:0,y:1,z:0},cameraView.yaw,cameraView.pitch,cameraView.zoom);
       }else{
         const {w,h}=size();ctx.clearRect(0,0,w,h);
         if(state.step==='map')drawMap();else if(state.section)drawSeats();
       }
     }
     function resize(){if(!frame.value)return;const {w,h}=size(),dpr=Math.min(devicePixelRatio||1,2);mapCanvas.value.width=Math.round(w*dpr);mapCanvas.value.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);venue.resize(w,h);draw();}
+    function snapCamera(){cameraView.yaw=state.yaw;cameraView.pitch=state.pitch;cameraView.zoom=state.zoom;}
+    function animate(now){
+      animationFrame=requestAnimationFrame(animate);
+      const elapsed=Math.min(now-lastFrame||16,50);lastFrame=now;
+      if(!venue||!is3d.value||document.hidden)return;
+      const blend=1-Math.exp(-elapsed/95);
+      cameraView.yaw+=(state.yaw-cameraView.yaw)*blend;
+      cameraView.pitch+=(state.pitch-cameraView.pitch)*blend;
+      cameraView.zoom+=(state.zoom-cameraView.zoom)*blend;
+      const moving=Math.abs(state.yaw-cameraView.yaw)>.0004||Math.abs(state.pitch-cameraView.pitch)>.0004||Math.abs(state.zoom-cameraView.zoom)>.002;
+      if(now-lastRender<30||(!moving&&state.sceneMode==='venue'))return;
+      if(state.sceneMode!=='venue')venue.updateSimulation(now/1000);
+      draw();lastRender=now;
+    }
     function go(dest){
       if(dest==='seats'&&!selectedSection.value)return;
       if(dest==='seats')state.section=selectedSection.value;
       if(dest===state.step)return;
       clearTimeout(transitionTimer);clearTimeout(finishTimer);transitioning.value=false;
       requestAnimationFrame(()=>{transitioning.value=true;});
-      transitionTimer=setTimeout(()=>{state.step=dest;state.seatPov=false;state.seatDetail=false;state.yaw=0;state.pitch=0;state.zoom=1;nextTick(draw);},260);
+      transitionTimer=setTimeout(()=>{state.step=dest;state.seatPov=false;state.seatDetail=false;state.yaw=0;state.pitch=0;state.zoom=1;snapCamera();nextTick(draw);},260);
       finishTimer=setTimeout(()=>{transitioning.value=false;},720);
     }
-    function showSeat(){state.seatPov=true;state.seatDetail=false;state.yaw=0;state.pitch=0;state.zoom=1;nextTick(draw);}
-    function showChairDetail(){state.seatPov=true;state.seatDetail=!state.seatDetail;state.yaw=0;state.pitch=0;state.zoom=1;nextTick(draw);}
-    function backToGrid(){state.seatPov=false;state.seatDetail=false;state.yaw=0;state.pitch=0;state.zoom=1;nextTick(draw);}
+    function showSeat(){state.seatPov=true;state.seatDetail=false;state.yaw=0;state.pitch=0;state.zoom=1;snapCamera();nextTick(draw);}
+    function showChairDetail(){state.seatPov=true;state.seatDetail=!state.seatDetail;state.yaw=0;state.pitch=0;state.zoom=1;snapCamera();nextTick(draw);}
+    function backToGrid(){state.seatPov=false;state.seatDetail=false;state.yaw=0;state.pitch=0;state.zoom=1;snapCamera();nextTick(draw);}
     function resetView(){if(state.step==='seats')backToGrid();else{state.yaw=0;state.pitch=0;state.zoom=1;draw();}}
-    function changeOverviewZoom(){if(state.zoom>2.3&&!state.sectionId)state.sectionId='113';draw();}
+    function changeOverviewZoom(){if(state.zoom>2.3&&!state.sectionId)state.sectionId='113';}
     function approachSection(){
       if(!state.sectionId)state.sectionId='113';
-      state.yaw=0;state.pitch=-.08;state.zoom=8;draw();
+      state.yaw=0;state.pitch=-.08;state.zoom=8;
     }
     function changeScene(){venue.setSimulationMode(state.sceneMode);venue.updateSimulation(performance.now()/1000);draw();}
     watch(selectedSection,section=>{state.section=section;state.row=4;state.seat=6;nextTick(draw);});
@@ -147,7 +163,7 @@ export default {
       if(!down||!is3d.value)return;
       const dx=event.clientX-down.lastX,dy=event.clientY-down.lastY;
       if(Math.abs(event.clientX-down.x)+Math.abs(event.clientY-down.y)>5)down.moved=true;
-      if(down.moved){state.yaw+=dx*.006;state.pitch=clamp(state.pitch+dy*.004,state.step==='overview'?-0.5:-.35,state.step==='overview'?.48:.5);draw();}
+      if(down.moved){state.yaw+=dx*.0045;state.pitch=clamp(state.pitch+dy*.0035,state.step==='overview'?-0.34:-.35,state.step==='overview'?.34:.35);}
       down.lastX=event.clientX;down.lastY=event.clientY;
     }
     function pointerUp(event){
@@ -171,20 +187,20 @@ export default {
         const rect=venueCanvas.value.getBoundingClientRect();
         state.sectionId=venue.pickSection(event.clientX-rect.left,event.clientY-rect.top,rect.width,rect.height)||'113';
       }
-      draw();
+      if(!overview)draw();
     }
     onMounted(()=>{
       ctx=mapCanvas.value.getContext('2d');venue=createVenue(venueCanvas.value,tiers,sections);
       venue.setSimulationMode(state.sceneMode);venue.updateSimulation(performance.now()/1000);
       observer=new ResizeObserver(resize);observer.observe(frame.value);resize();
-      simulationTimer=setInterval(()=>{if(state.sceneMode!=='venue'&&is3d.value&&!document.hidden){venue.updateSimulation(performance.now()/1000);draw();}},80);
+      animationFrame=requestAnimationFrame(animate);
       for(const canvas of [mapCanvas.value,venueCanvas.value]){
         canvas.addEventListener('pointerdown',pointerDown);canvas.addEventListener('pointermove',pointerMove);
         canvas.addEventListener('pointerup',pointerUp);canvas.addEventListener('pointercancel',()=>down=null);
         canvas.addEventListener('wheel',wheel,{passive:false});
       }
     });
-    onBeforeUnmount(()=>{observer?.disconnect();clearTimeout(transitionTimer);clearTimeout(finishTimer);clearInterval(simulationTimer);});
+    onBeforeUnmount(()=>{observer?.disconnect();clearTimeout(transitionTimer);clearTimeout(finishTimer);cancelAnimationFrame(animationFrame);});
     return {steps,sections,frame,mapCanvas,venueCanvas,transitioning,selectedSection,is3d,sceneTitle,sceneBadge,roofState,viewTag,sceneCaption,
       step:toRef(state,'step'),sceneMode:toRef(state,'sceneMode'),sectionId:toRef(state,'sectionId'),row:toRef(state,'row'),seat:toRef(state,'seat'),seatPov:toRef(state,'seatPov'),seatDetail:toRef(state,'seatDetail'),zoom:toRef(state,'zoom'),go,showSeat,showChairDetail,backToGrid,resetView,changeScene,changeOverviewZoom,approachSection,draw};
   }
@@ -211,7 +227,7 @@ export default {
       </div>
       <aside class="control-column"><Transition name="panel-slide" mode="out-in">
         <div v-if="step==='overview'" key="overview" class="panel active">
-          <div class="panel-heading"><span class="panel-kicker">EXPLORE / 01</span><h2>從屋頂走進看台</h2><p>先看完整屋頂，向內縮放時屋頂逐漸透視。點選看台後可一路靠近座椅；棒球和演唱會模式都有模擬觀眾。</p></div>
+          <div class="panel-heading"><span class="panel-kicker">EXPLORE / 01</span><h2>從屋頂走進看台</h2><p>先看完整屋頂與周邊街景示意，向內縮放時屋頂逐漸透視。點選看台後可一路靠近座椅；棒球和演唱會模式都有會動的模擬觀眾。</p></div>
           <div class="info-row"><span>場館</span><strong>臺北大巨蛋</strong></div><div class="info-row"><span>目前場景</span><strong>{{sceneBadge}}</strong></div>
           <div class="zoom-control"><label for="overview-zoom">鏡頭距離 · {{roofState}}</label><input id="overview-zoom" type="range" min="0.55" max="14" step="0.05" v-model.number="zoom" @input="changeOverviewZoom"><div><span>外觀</span><span>透視</span><span>座椅</span></div></div>
           <button class="secondary-button" type="button" @click="approachSection">{{selectedSection ? '靠近 '+selectedSection.id+' 區座椅' : '靠近本壘後方座椅'}}</button>
