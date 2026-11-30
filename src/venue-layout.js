@@ -3,7 +3,9 @@
 export const tierArcs = {
   B1: [[-100, 100], [100, 260]],
   L2: [[-102, 102], [102, 258]],
-  L3: [[-92, 92]],
+  // VIP is split into the lower home-side bank (301–317) and the narrow
+  // outfield crown (S19–S34).  There are intentionally no VIP side sections.
+  L3: [[-92, 92], [102, 258]],
   L4: [[-100, 100]],
   L5: [[-98, 98]],
 };
@@ -27,4 +29,16 @@ export function tierHeightOffset(tierId, radians) {
   if (tierId === 'L4') return -3.2 * side * side;
   if (tierId === 'L5') return -4.2 * side * side;
   return 0;
+}
+
+// Pull the lower home-side seating toward the diamond at both foul corners.
+// The inset fades into the outfield and the upper rim, leaving the roof oval.
+export function bowlInset(radians, height) {
+  const degrees = Math.abs(Math.atan2(Math.sin(radians), Math.cos(radians))) * 180 / Math.PI;
+  if (degrees >= 112) return { x: 0, z: 0 };
+  const phase = (degrees - 24) / 88;
+  const fade = Math.max(0, Math.min(1, (45 - height) / 40));
+  const bend = degrees <= 24 ? 0 : Math.sin(Math.PI * phase) ** 2 * fade;
+  const homeRecess = degrees < 48 ? Math.cos(degrees * Math.PI / 96) ** 2 * 12 * fade : 0;
+  return { x: -Math.sign(Math.sin(radians)) * 18 * bend, z: -8 * bend + homeRecess };
 }
