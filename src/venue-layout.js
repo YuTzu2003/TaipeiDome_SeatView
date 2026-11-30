@@ -1,11 +1,11 @@
 // Angular spans follow the existing section bands. Angles are measured from
 // home plate; the last two levels intentionally stop before the outfield.
 export const tierArcs = {
-  B1: [[-92, 92], [100, 260]],
-  L2: [[-94, 94], [102, 258]],
-  VIP: [[-78, -43], [43, 78]],
-  L4: [[-88, 88]],
-  L5: [[-85, 85]],
+  B1: [[-100, 100], [100, 260]],
+  L2: [[-102, 102], [102, 258]],
+  L3: [[-92, 92]],
+  L4: [[-100, 100]],
+  L5: [[-98, 98]],
 };
 
 export function tierContainsAngle(tierId, radians) {
@@ -21,9 +21,9 @@ export function tierHeightOffset(tierId, radians) {
   const degrees = Math.abs(Math.atan2(Math.sin(radians), Math.cos(radians))) * 180 / Math.PI;
   const side = Math.min(degrees / 90, 1);
   const outfield = Math.max(0, (degrees - 100) / 80);
-  if (tierId === 'B1') return -.7 * side - .5 * outfield;
+  if (tierId === 'B1') return -.7 * side + 2.2 * outfield;
   if (tierId === 'L2') return -1.8 * side - 2.2 * outfield;
-  if (tierId === 'VIP') return -1.2 * side;
+  if (tierId === 'L3') return -1.2 * side;
   if (tierId === 'L4') return -3.2 * side * side;
   if (tierId === 'L5') return -4.2 * side * side;
   return 0;
