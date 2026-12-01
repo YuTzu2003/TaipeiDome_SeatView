@@ -53,8 +53,8 @@ export default {
     function cameraForSeat(){
       const section=state.section,angle=section.angle*Math.PI/180;
       const rx=section.tier.rx+(state.row-1)*.66+.52,rz=section.tier.rz+(state.row-1)*.71+.55;
-      const l3=section.tier.id==='L3';
-      const y=section.tier.height+tierHeightOffset(section.tier.id,angle)+(state.row-1)*.72+2.65+(l3 ? 0.9 : 0);
+      const l3=section.tier.id==='L3',homeB1=section.tier.id==='B1'&&Math.abs(section.angle)<=14;
+      const y=(homeB1 ? .35+(state.row+5)*.504 : section.tier.height+(state.row-1)*.72)+tierHeightOffset(section.tier.id,angle)+2.65+(l3 ? 0.9 : 0);
       const inset=bowlInset(angle,y);
       return {x:Math.sin(angle)*(rx-.45+(l3 ? 0.9 : 0))+(state.seat-6.5)*.53*Math.cos(angle)+inset.x,
         y,
