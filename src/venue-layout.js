@@ -39,6 +39,8 @@ export function bowlInset(radians, height) {
   const phase = (degrees - 24) / 88;
   const fade = Math.max(0, Math.min(1, (45 - height) / 40));
   const bend = degrees <= 24 ? 0 : Math.sin(Math.PI * phase) ** 2 * fade;
-  const homeRecess = degrees < 48 ? Math.cos(degrees * Math.PI / 96) ** 2 * 12 * fade : 0;
+  // Keep the backstop near home plate. The former 12 m outward bulge
+  // made the overhead field an elongated oval with an empty rear apron.
+  const homeRecess = degrees < 48 ? Math.cos(degrees * Math.PI / 96) ** 2 * 2 * fade : 0;
   return { x: -Math.sign(Math.sin(radians)) * 18 * bend, z: -8 * bend + homeRecess };
 }
