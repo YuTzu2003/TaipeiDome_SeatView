@@ -19,10 +19,10 @@ const bands=[
   {tier:tiers[0],ids:range(131,146),from:-100,to:-260},
   {tier:tiers[1],ids:range(201,225),from:102,to:-102},
   {tier:tiers[1],ids:range(233,244),from:-102,to:-258},
-  {tier:tiers[2],ids:range(301,317),from:92,to:-92},
+  {tier:tiers[2],ids:range(301,317),from:100,to:-100},
   {tier:tiers[2],ids:range(19,34).map(id=>`S${id}`),from:-102,to:-258},
   {tier:tiers[3],ids:range(401,417),from:100,to:-100},
-  {tier:tiers[4],ids:range(503,515),from:98,to:-98}
+  {tier:tiers[4],ids:range(503,515),from:80,to:-80}
 ];
 const sections=bands.flatMap(b=>b.ids.map((id,index)=>{
   const step=(b.to-b.from)/(b.ids.length-1),angle=b.from+index*step;
@@ -39,11 +39,12 @@ export default {
     const steps=[{id:'overview',label:'俯瞰場館'},{id:'map',label:'選擇區域'},{id:'seats',label:'查看座位'}];
     const selectedSection=computed(()=>sections.find(s=>s.id===state.sectionId)||null);
     const is3d=computed(()=>state.step==='overview'||(state.step==='seats'&&state.seatPov));
+    const topPlan=computed(()=>state.step==='overview'&&state.viewPreset==='top');
     const sceneTitle=computed(()=>({overview:'全場俯瞰透視',map:'互動平面座位圖',seats:'座位視角模擬'})[state.step]);
     const sceneBadge=computed(()=>({venue:'空場模型',baseball:'棒球比賽示意',concert:'演唱會示意'})[state.sceneMode]);
     const roofState=computed(()=>state.viewPreset==='first'?'??????':state.viewPreset==='third'?'??????':state.viewPreset==='top'?'球場俯瞰':state.viewPreset==='home'?'本壘後方':state.viewPreset==='outfield'?'外野看內野':state.zoom<1.1?'完整屋頂':state.zoom<2.2?'屋頂漸透':state.zoom<5?'透視場內':'近看座椅');
     const viewTag=computed(()=>state.step==='overview'?`${roofState.value} · ${sceneBadge.value}`:state.step==='map'?'官方分區對位':state.seatDetail?'黑白座椅模型':state.seatPov?`${state.sectionId} 區 · 樣本 ${state.row} 排 / ${state.seat} 格`:`${state.sectionId} 區 · 座位樣本格`);
-    const sceneCaption=computed(()=>state.step==='overview'?(['first','third'].includes(state.viewPreset)?'????????????????????????????????':state.viewPreset==='top'?'正上方俯瞰：本壘在上、外野在下，左右看台分層環繞球場。':state.viewPreset==='home'?'從本壘後方高處看整座球場，對照兩側下層看台、界外區與外野螢幕。':state.viewPreset==='outfield'?'站在外野面向本壘，查看內野兩側與本壘後方的多層看台。':'從屋頂與周邊街道示意往內縮放；靠近後透視場內，再放大到看台座椅。'):state.step==='map'?'選擇官方分區，3D 模型將使用相同的區域定位。':state.seatDetail?'近看椅背、椅墊、扶手與空白號碼牌；此處沒有真實座號。':'視角依分區與樣本位置計算；逐席座號仍待實際座位表校準。');
+    const sceneCaption=computed(()=>state.step==='overview'?(['first','third'].includes(state.viewPreset)?'????????????????????????????????':state.viewPreset==='top'?'依提供的平面圖顯示各層觀眾席位置與球場畫線；本壘在下、外野在上。':state.viewPreset==='home'?'從本壘後方高處看整座球場，對照兩側下層看台、界外區與外野螢幕。':state.viewPreset==='outfield'?'站在外野面向本壘，查看內野兩側與本壘後方的多層看台。':'從屋頂與周邊街道示意往內縮放；靠近後透視場內，再放大到看台座椅。'):state.step==='map'?'選擇官方分區，3D 模型將使用相同的區域定位。':state.seatDetail?'近看椅背、椅墊、扶手與空白號碼牌；此處沒有真實座號。':'視角依分區與樣本位置計算；逐席座號仍待實際座位表校準。');
     let ctx,venue,observer,transitionTimer,finishTimer,animationFrame,lastFrame=0,lastRender=0;
     const cameraView={yaw:0,pitch:0,zoom:1};
     function size(){return {w:frame.value.clientWidth,h:frame.value.clientHeight};}
@@ -104,6 +105,48 @@ export default {
       if(section.id===state.sectionId){ctx.beginPath();ctx.arc(x,y,r+3,0,Math.PI*2);ctx.fillStyle='rgba(255,225,75,.4)';ctx.fill();ctx.strokeStyle='#172a30';ctx.lineWidth=2;ctx.stroke();}
     }
   }
+  function drawTopPlan(){
+    const {w,h}=size();ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);state.mapShapes=[];
+    if(!planImage.complete||!planImage.naturalWidth)return;
+    // Crop the supplied plan to its seating and diamond, leaving its legend
+    // outside the overview. Zoom and pan operate in plan-image coordinates.
+    const scale=Math.min((w-32)/1200,(h-32)/1640)*cameraView.zoom;
+    const ox=w/2-(813+state.panX)*scale,oy=h/2-(1060+state.panZ)*scale;
+    ctx.drawImage(planImage,235,270,1150,1590,ox+235*scale,oy+270*scale,1150*scale,1590*scale);
+    ctx.save();ctx.translate(ox,oy);ctx.scale(scale,scale);
+    // Move only the backstop arc inward; the supplied diamond and seating
+    // blocks stay in their original plan positions.
+    const backstop=(end,control)=>{
+      ctx.beginPath();ctx.moveTo(640,end);
+      ctx.quadraticCurveTo(813,control,986,end);
+    };
+    ctx.strokeStyle='#fff';ctx.lineWidth=4;
+    backstop(1390,1488);ctx.stroke();
+    backstop(1423,1523);ctx.stroke();
+    ctx.strokeStyle='#9c9c9c';ctx.lineWidth=1.7;
+    backstop(1360,1458);ctx.stroke();
+    backstop(1393,1493);ctx.stroke();
+    // The dark perimeter follows the outside of the seating footprint. Its
+    // wider outfield stroke represents the taller wall in this overhead plan.
+    ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#191f23';
+    ctx.beginPath();ctx.moveTo(298,555);
+    ctx.bezierCurveTo(420,355,642,235,813,260);
+    ctx.bezierCurveTo(984,235,1206,355,1328,555);
+    ctx.lineWidth=8;ctx.stroke();
+    ctx.beginPath();ctx.moveTo(298,555);
+    ctx.bezierCurveTo(245,630,255,790,255,878);
+    ctx.bezierCurveTo(235,1010,235,1120,242,1235);
+    ctx.bezierCurveTo(275,1580,495,1862,813,1862);
+    ctx.bezierCurveTo(1131,1862,1351,1580,1384,1235);
+    ctx.bezierCurveTo(1391,1120,1391,1010,1371,878);
+    ctx.bezierCurveTo(1371,790,1381,630,1328,555);
+    ctx.lineWidth=3;ctx.stroke();ctx.restore();
+    for(const section of sections){
+      const anchor=planAnchors[`${section.tier.id}:${section.id}`];if(!anchor)continue;
+      const x=ox+anchor.x*scale,y=oy+anchor.y*scale,r=38*scale;
+      state.mapShapes.push({section,points:[{x:x-r,y:y-r},{x:x+r,y:y-r},{x:x+r,y:y+r},{x:x-r,y:y+r}]});
+    }
+  }
   function mapHit(x,y) {
     const inside=(point,polygon)=>{let hit=false;for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){const a=polygon[i],b=polygon[j];if((a.y>point.y)!==(b.y>point.y)&&point.x<(b.x-a.x)*(point.y-a.y)/(b.y-a.y)+a.x)hit=!hit;}return hit;};
     return state.mapShapes.find(shape=>inside({x,y},shape.points))?.section||null;
@@ -131,7 +174,7 @@ export default {
       if(!venue||!mapCanvas.value.width)return;
       if(is3d.value){
         if(state.step==='overview'){
-          if(state.viewPreset==='top')venue.renderTopView(cameraView.zoom,state.panX,state.panZ);
+          if(state.viewPreset==='top')drawTopPlan();
           else if(state.viewPreset==='home')venue.renderHomeView(cameraView.yaw,cameraView.pitch,cameraView.zoom);
           else if(['first','third'].includes(state.viewPreset))venue.renderBaselineView(state.viewPreset==='first'?1:-1,cameraView.yaw,cameraView.pitch,cameraView.zoom);
           else if(state.viewPreset==='outfield')venue.renderOutfieldView(cameraView.yaw,cameraView.pitch,cameraView.zoom);
@@ -194,7 +237,7 @@ export default {
     function showChairDetail(){state.seatPov=true;state.seatDetail=!state.seatDetail;state.yaw=0;state.pitch=0;state.zoom=1;snapCamera();nextTick(draw);}
     function backToGrid(){state.seatPov=false;state.seatDetail=false;state.yaw=0;state.pitch=0;state.zoom=1;snapCamera();nextTick(draw);}
     function resetView(){if(state.step==='seats')backToGrid();else{state.viewPreset='roof';state.yaw=0;state.pitch=0;state.zoom=1;state.panX=0;state.panZ=0;snapCamera();draw();}}
-    function selectViewPreset(preset){state.viewPreset=preset;state.yaw=0;state.pitch=0;state.zoom=preset==='top'?1.18:1;state.panX=0;state.panZ=0;snapCamera();draw();}
+    function selectViewPreset(preset){state.viewPreset=preset;state.yaw=0;state.pitch=0;state.zoom=1;state.panX=0;state.panZ=0;snapCamera();draw();}
     function changeOverviewZoom(){
       if(state.viewPreset==='top'){cameraView.zoom=state.zoom;draw();}
       if(state.viewPreset==='roof'&&state.zoom>2.3&&!state.sectionId)state.sectionId='113';
@@ -207,7 +250,7 @@ export default {
     function changeScene(){venue.setSimulationMode(state.sceneMode);venue.updateSimulation(performance.now()/1000);draw();}
     watch(selectedSection,section=>{state.section=section;state.row=4;state.seat=6;nextTick(draw);});
     let down=null;
-    function topWorldPerPixel(zoom){return 2*(215/zoom)*Math.tan(58*Math.PI/360)/(frame.value?.clientHeight||580);}
+    function topWorldPerPixel(zoom){const {w,h}=size();return 1/(Math.min((w-32)/1200,(h-32)/1640)*zoom);}
     function pointerDown(event){down={x:event.clientX,y:event.clientY,lastX:event.clientX,lastY:event.clientY,moved:false};event.currentTarget.setPointerCapture(event.pointerId);}
     function pointerMove(event){
       if(!down||!is3d.value)return;
@@ -230,7 +273,7 @@ export default {
       if(!down)return;const moved=down.moved;down=null;if(moved)return;
       const rect=event.currentTarget.getBoundingClientRect(),x=event.clientX-rect.left,y=event.clientY-rect.top;
       if(state.step==='overview'){
-        const id=venue.pickSection(x,y,rect.width,rect.height);
+        const id=topPlan.value?mapHit(x,y)?.id:venue.pickSection(x,y,rect.width,rect.height);
         if(id){state.sectionId=id;draw();}
       }else if(state.step==='map'){
         const section=mapHit(x,y);if(section)state.sectionId=section.id;
@@ -284,7 +327,7 @@ export default {
       }
     });
     onBeforeUnmount(()=>{observer?.disconnect();clearTimeout(transitionTimer);clearTimeout(finishTimer);cancelAnimationFrame(animationFrame);});
-    return {steps,sections,frame,mapCanvas,venueCanvas,transitioning,selectedSection,is3d,sceneTitle,sceneBadge,roofState,viewTag,sceneCaption,
+    return {steps,sections,frame,mapCanvas,venueCanvas,transitioning,selectedSection,is3d,topPlan,sceneTitle,sceneBadge,roofState,viewTag,sceneCaption,
       step:toRef(state,'step'),sceneMode:toRef(state,'sceneMode'),viewPreset:toRef(state,'viewPreset'),sectionId:toRef(state,'sectionId'),row:toRef(state,'row'),seat:toRef(state,'seat'),seatPov:toRef(state,'seatPov'),seatDetail:toRef(state,'seatDetail'),zoom:toRef(state,'zoom'),go,showSeat,showChairDetail,backToGrid,resetView,selectViewPreset,changeScene,changeOverviewZoom,approachSection,draw};
   }
 };
@@ -299,9 +342,9 @@ export default {
     <section class="workspace" aria-label="座位視角探索工具">
       <div class="scene-column">
         <div class="scene-toolbar"><div><span class="live-mark"></span><span>{{sceneTitle}}</span></div><div class="scene-mode-controls"><span id="scene-position">{{selectedSection ? selectedSection.tier.id+' · '+selectedSection.id+' 區' : '臺北大巨蛋 · 固定球場配置'}}</span><label for="scene-mode">模擬場景</label><select id="scene-mode" v-model="sceneMode" @change="changeScene"><option value="venue">空場模型</option><option value="baseball">棒球比賽示意</option><option value="concert">演唱會示意</option></select></div></div>
-        <div ref="frame" class="scene-frame" :class="{'is-transitioning':transitioning,'is-map':step==='map'}">
-          <canvas ref="mapCanvas" :hidden="is3d" aria-label="可點選區域與估算座位的平面圖"></canvas>
-          <canvas ref="venueCanvas" :hidden="!is3d" aria-label="可旋轉縮放並點選看台區域的 Three.js 場館模型"></canvas>
+        <div ref="frame" class="scene-frame" :class="{'is-transitioning':transitioning,'is-map':step==='map','is-top-plan':topPlan}">
+          <canvas ref="mapCanvas" :hidden="is3d&&!topPlan" aria-label="可點選區域與估算座位的平面圖"></canvas>
+          <canvas ref="venueCanvas" :hidden="!is3d||topPlan" aria-label="可旋轉縮放並點選看台區域的 Three.js 場館模型"></canvas>
           <div class="scene-grain" aria-hidden="true"></div>
           <div class="scene-hud"><span>{{viewTag}}</span><span>{{is3d ? step==='overview'&&viewPreset==='top' ? '拖曳平移 · 指向縮放' : '拖曳旋轉 · 滾輪縮放' : step==='map' ? '點選色塊選區' : '點選位置查看視角'}}</span></div>
           <div v-if="step==='overview'" class="view-switch"><span>鏡頭距離</span><strong>{{roofState}}</strong></div>
@@ -335,3 +378,5 @@ export default {
   </main><footer><span>© 2026 DOMEVIEW</span><span>臺北大巨蛋非官方互動模擬</span></footer>
 </div>
 </template>
+
+\n

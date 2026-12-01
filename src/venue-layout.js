@@ -5,9 +5,9 @@ export const tierArcs = {
   L2: [[-102, 102], [102, 258]],
   // VIP is split into the lower home-side bank (301–317) and the narrow
   // outfield crown (S19–S34).  There are intentionally no VIP side sections.
-  L3: [[-92, 92], [102, 258]],
+  L3: [[-100, 100], [102, 258]],
   L4: [[-100, 100]],
-  L5: [[-98, 98]],
+  L5: [[-80, 80]],
 };
 
 export function tierContainsAngle(tierId, radians) {
@@ -23,11 +23,12 @@ export function tierHeightOffset(tierId, radians) {
   const degrees = Math.abs(Math.atan2(Math.sin(radians), Math.cos(radians))) * 180 / Math.PI;
   const side = Math.min(degrees / 90, 1);
   const outfield = Math.max(0, (degrees - 100) / 80);
+  const home = degrees <= 45 ? 1.12 : degrees <= 100 ? 1 : Math.max(0, (102 - degrees) / 2);
   if (tierId === 'B1') return -.7 * side + 2.2 * outfield;
   if (tierId === 'L2') return -1.8 * side - 2.2 * outfield;
-  if (tierId === 'L3') return -1.2 * side;
-  if (tierId === 'L4') return -3.2 * side * side;
-  if (tierId === 'L5') return -4.2 * side * side;
+  if (tierId === 'L3') return -1.2 * side + 6.5 * home;
+  if (tierId === 'L4') return -3.2 * side * side + 8.8;
+  if (tierId === 'L5') return -4.2 * side * side + 11;
   return 0;
 }
 

@@ -15,3 +15,4 @@
 .camera-presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:18px}.camera-presets button{min-width:0;padding:9px 3px;border:1px solid var(--color-line);border-radius:var(--radius-sm);background:var(--color-surface-raised);color:var(--color-muted);font-size:12px;font-weight:700;white-space:nowrap}.camera-presets button.active{border-color:var(--color-accent);background:var(--color-accent);color:var(--color-accent-ink)}.camera-presets+.zoom-control{margin-top:12px}
 
 .scene-frame.is-map{height:900px;background:#fff}@media(max-width:700px){.scene-frame.is-map{height:720px}}
+.scene-frame.is-top-plan{background:#fff}.scene-frame.is-top-plan .scene-hud span:last-child{color:#33434b}

@@ -156,7 +156,7 @@ export function createVenue(canvas, tiers, sections) {
   // (B1: between 111|110 and 115|116; L2: between 211|210 and 215|216).
   // Other section edges are simple colour dividers, not aisles, so the deck
   // doesn't read as a mess of stripes.
-  const stairSections={B1:['111','115'],L2:['211','215']};
+  const stairSections={B1:['111','115'],L2:['211','215'],L3:['304','308','312','316'],L4:['404','408','412','416'],L5:['505','509','513']};
   const boundaryByTier={};
   for(const s of sections){
     const stairs=stairSections[s.tier.id];
@@ -164,7 +164,8 @@ export function createVenue(canvas, tiers, sections) {
     (boundaryByTier[s.tier.id]||(boundaryByTier[s.tier.id]=new Set())).add(s.angle-s.halfAngle);
     boundaryByTier[s.tier.id].add(s.angle+s.halfAngle);
   }
-  const inAisleDeg=(tierId,aDeg)=>{const tb=boundaryByTier[tierId];return tb?[...tb].some(b=>Math.abs(((aDeg-b)%360+540)%360-180)<.6):false;};
+  const l3SuiteLimit=45;
+  const inAisleDeg=(tierId,aDeg)=>{const tb=boundaryByTier[tierId];return tb?[...tb].some(b=>Math.abs(((aDeg-b)%360+540)%360-180)<(['L3','L4','L5'].includes(tierId)?1.4:.6)):false;};
   const stairAngles=sections.filter(section=>section.tier.id==='B1'&&['111','115'].includes(section.id)).map(section=>section.angle);
   const inStairOpening=(angle,radius)=>stairAngles.some(center=>Math.abs(((angle*180/Math.PI-center+540)%360)-180)<Math.asin(3.1/radius)*180/Math.PI);
   // Keep the opening within the lower seating bank rather than extending it
@@ -176,6 +177,7 @@ export function createVenue(canvas, tiers, sections) {
   const screenBayArcs=[[102,110],[120,240],[250,258]].map(([from,to])=>[from*Math.PI/180,to*Math.PI/180]);
   const inScreenBay=degrees=>{const angle=((degrees%360)+360)%360;return (angle>109&&angle<121)||(angle>239&&angle<251);};
   const splitAtScreenBays=arcs=>arcs.flatMap(([from,to])=>from>Math.PI/2?screenBayArcs:[[from,to]]);
+  const splitL3Outfield=arcs=>arcs.flatMap(([from,to])=>from>Math.PI/2?[[120*Math.PI/180,240*Math.PI/180]]:[[from,to]]);
   const upperRailGlass=new THREE.MeshStandardMaterial({color:0x74868c,roughness:.32,metalness:.18,transparent:true,opacity:.42,side:THREE.DoubleSide,depthWrite:false});
   // Substructure and five stepped seating decks.
   for(let t=0;t<tiers.length;t++){
@@ -185,9 +187,11 @@ export function createVenue(canvas, tiers, sections) {
     const boundaries=[...(boundaryByTier[tier.id]||[])];
     const fascia=mat(t===0?0xcfd3d4:t===1?0xd6d9da:0xdcdfe0,1,THREE.DoubleSide);
     const seatDeck=mat(0xe6e8e7,1,THREE.DoubleSide);
+    const upperAisle=mat(0xaeb3b5,1,THREE.DoubleSide);
     const upperOutfieldDeck=new THREE.MeshBasicMaterial({color:0xc4c8ca,side:THREE.DoubleSide,toneMapped:false});
     const upperOutfieldRiser=new THREE.MeshBasicMaterial({color:0xb3b9bd,side:THREE.DoubleSide,toneMapped:false});
-    const rowCount=8,totalRows=tier.id==='L2'?14:tier.id==='B1'?12:rowCount;
+    const rowCount=tier.id==='L4'||tier.id==='L5'?10:8;
+    const totalRows=tier.id==='L2'?14:tier.id==='B1'?12:rowCount;
     const b1InnerTaper=a=>{const d=Math.abs(Math.atan2(Math.sin(a),Math.cos(a)))*180/Math.PI;return d>=80?0:Math.cos(d/80*Math.PI/2);};
     const b1Point=(r,a,dr=0,dz=0,dy=0)=>{
       const tIn=r<0?b1InnerTaper(a):0;
@@ -222,7 +226,7 @@ export function createVenue(canvas, tiers, sections) {
     for(let r=0;r<totalRows;r++){
       const y=tier.height+tierSeatLift(tier.id)+r*.72,rx=tier.rx+r*.66,rz=tier.rz+r*.71;
       const fan=tier.id==='B1'?b1FanLimit(r):100;
-      const deckArcs=tier.id==='L3'||tier.id==='L2'?splitAtScreenBays(arcs):tier.id==='B1'?(r<recessedVoidRows?[[-fan,-22],[-14,14],[22,fan],[100,260]]:[[-fan,fan],[100,260]]).map(([start,end])=>[start*Math.PI/180,end*Math.PI/180]):arcs;
+      const deckArcs=tier.id==='L3'?(r>=3?[[-100,-l3SuiteLimit],[l3SuiteLimit,100]].map(([s,e])=>[s*Math.PI/180,e*Math.PI/180]):splitL3Outfield(arcs)):tier.id==='L2'?splitAtScreenBays(arcs):tier.id==='B1'?(r<recessedVoidRows?[[-fan,-22],[-14,14],[22,fan],[100,260]]:[[-fan,fan],[100,260]]).map(([start,end])=>[start*Math.PI/180,end*Math.PI/180]):arcs;
       const extendedArcs=tier.id==='B1'?deckArcs.filter(([from])=>from<Math.PI/2):deckArcs.filter(([from])=>from>Math.PI/2);
       for(const [from,to] of (r<rowCount?deckArcs:extendedArcs)){
         // The pink outfield suite strip is a narrow crown, not a third bowl.
@@ -232,8 +236,13 @@ export function createVenue(canvas, tiers, sections) {
         ribbon(rx,rz,rx+.72,rz+.78,y,y+.72,upperOutfield?upperOutfieldRiser:fascia,from,to,segments,offset);
         ribbon(rx+.03,rz+.03,rx+.62,rz+.67,y+.72,y+.72,upperOutfield?upperOutfieldDeck:seatDeck,from,to,segments,offset);
       }
+      if(['L3','L4','L5'].includes(tier.id))for(const degrees of boundaries){
+        if(Math.abs(degrees)>100)continue;
+        const a=degrees*Math.PI/180,half=1.4*Math.PI/180;
+        ribbon(rx+.04,rz+.04,rx+.64,rz+.69,y+.735,y+.735,upperAisle,a-half,a+half,2,offset);
+      }
     }
-    for(const [from,to] of arcs){
+    for(const [from,to] of (tier.id==='L3'?splitL3Outfield(arcs):arcs)){
       if(tier.id==='B1'&&from<Math.PI/2)continue;
       const rows=tier.id==='L3'&&from>Math.PI/2?2:tier.id==='L2'&&from>Math.PI/2?totalRows:rowCount;
       tierEndWall(tier,from,fascia,rows);tierEndWall(tier,to,fascia,rows);
@@ -255,7 +264,8 @@ export function createVenue(canvas, tiers, sections) {
       if(!tierContainsAngle(tier.id,a))continue;
       const homeSide=Math.abs(Math.atan2(Math.sin(a),Math.cos(a)))*180/Math.PI;
       if(tier.id==='B1'&&homeSide<100&&homeSide>b1FanLimit(r))continue;
-      if(tier.id==='L3'&&homeSide>=102&&r>=2)continue;
+      if(tier.id==='L3'&&homeSide>=102&&(homeSide<120||r>=2))continue;
+      if(tier.id==='L3'&&homeSide<=l3SuiteLimit)continue;
       if(tier.id==='B1'&&r<0&&inCheerBay(a))continue;
       if(tier.id==='B1'&&r<recessedVoidRows&&homeSide>14&&homeSide<22)continue;
       if(tier.id==='B1'&&r>=recessedVoidFrontRow&&r<recessedVoidRows&&inStairOpening(a,tier.rx+r*.66))continue;
@@ -264,8 +274,24 @@ export function createVenue(canvas, tiers, sections) {
       if(outfield&&homeSide>169)continue;
       dummy.position.copy(r<0?b1Point(r,a,.52,.55,.22):ringPoint(a,tier.rx+r*.66+.52,tier.rz+r*.71+.55,tier.height+tierSeatLift(tier.id)+offset(a)+r*.72+.72));
       dummy.rotation.y=a;dummy.updateMatrix();
-      const palette=tier.id==='B1'?0:tier.id==='L3'&&homeSide>22?1:(j*7+r*3)%23<21?0:2;
+      const paleHome=['L4','L5'].includes(tier.id)&&homeSide<=100;
+      const palette=tier.id==='L3'?1:paleHome?((j*7+r*3)%19<18?2:1):tier.id==='B1'?0:(j*7+r*3)%23<21?0:2;
       matrices[palette].push(dummy.matrix.clone());
+    }
+    if(tier.id==='L3'){
+      for(let deg=-42;deg<=42;deg+=6){
+        const bayAngle=deg*Math.PI/180;
+        for(let r=0;r<3;r++){
+          const rx=tier.rx+r*.66+.52,rz=tier.rz+r*.71+.55;
+          const y=tier.height+tierSeatLift('L3')+offset(bayAngle)+r*.72+.72;
+          for(let col=-1;col<=1;col++){
+            const seatAngle=bayAngle+col*(.68/rx);
+            dummy.position.copy(ringPoint(seatAngle,rx,rz,y));
+            dummy.rotation.y=seatAngle;dummy.updateMatrix();
+            matrices[1].push(dummy.matrix.clone());
+          }
+        }
+      }
     }
     matrices.forEach((group,palette)=>{
       for(const geometry of chairParts){
@@ -306,7 +332,7 @@ export function createVenue(canvas, tiers, sections) {
     // No extra ribbon is drawn on top so the aisle does not look protruding.
     // Solid front barrier / railing along the lower-bowl front edge (like the
     // reference venue's foreground rail between the field and the first row).
-    if(t===0)for(const [from,to] of [[-b1FanLimit(-6),-22],[-14,-8],[8,14],[22,b1FanLimit(-6)],[100,260]].map(([start,end])=>[start*Math.PI/180,end*Math.PI/180])){
+    if(t===0)for(const [from,to] of [[-b1FanLimit(-6),-22],[-14,14],[22,b1FanLimit(-6)],[100,260]].map(([start,end])=>[start*Math.PI/180,end*Math.PI/180])){
       const seg=Math.max(8,Math.ceil((to-from)*128/(Math.PI*2)));
       const bV=[],bI=[],cP=[];
       for(let i=0;i<=seg;i++){
@@ -319,7 +345,7 @@ export function createVenue(canvas, tiers, sections) {
       mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cP,false),seg*2,.055,5,false),railCapMat);
     }
     // A narrow concourse separates each deck, making the levels legible.
-    if(t<tiers.length-1)for(const [from,to] of (tier.id==='L2'||tier.id==='L3'?splitAtScreenBays(arcs):arcs)){
+    if(t<tiers.length-1)for(const [from,to] of (tier.id==='L3'?splitL3Outfield(arcs):tier.id==='L2'?splitAtScreenBays(arcs):arcs)){
       if(tier.id==='B1'&&from<Math.PI/2){
         ribbon(tier.rx+7.9,tier.rz+8.5,tier.rx+9.5,tier.rz+10.1,tier.height+8.64,tier.height+8.64,concrete,from,to,48,offset);
         continue;
@@ -328,9 +354,24 @@ export function createVenue(canvas, tiers, sections) {
       ribbon(tier.rx+(crown?1.4:5),tier.rz+(crown?1.4:5),tier.rx+(crown?3:8),tier.rz+(crown?3:8),tier.height+(crown?2.2:6.3),tier.height+(crown?2.2:6.3),concrete,from,to,Math.max(8,Math.ceil((to-from)*128/(Math.PI*2))),offset);
     }
   }
-  // The central home-plate vomitory interrupts the lower deck and front rail.
-  box(17,7.5,3.5,mat(0x171b1d),0,4.1,78.5);
-  for(const side of [-1,1])box(.55,8,3.7,concrete,side*8.8,4.2,78.5);
+  // Recessed bunker walls and railings in the 14–22° home-plate bays.
+  const bunkerMat=mat(0x464a4d,.92,THREE.DoubleSide);
+  for(const side of [-1,1]){
+    const a14=side*14*Math.PI/180,a22=side*22*Math.PI/180;
+    const p14=ringPoint(a14,tiers[0].rx+8*.66,tiers[0].rz+8*.71,tiers[0].height+8*.72+tierHeightOffset('B1',a14));
+    const p22=ringPoint(a22,tiers[0].rx+8*.66,tiers[0].rz+8*.71,tiers[0].height+8*.72+tierHeightOffset('B1',a22));
+    const f14=ringPoint(a14,tiers[0].rx-3.5,tiers[0].rz-5.2,.35);
+    const f22=ringPoint(a22,tiers[0].rx-3.5,tiers[0].rz-5.2,.35);
+    const addQuad=(v0,v1,v2,v3,m)=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute([v0,v1,v2,v3].flatMap(v=>v.toArray()),3));g.setIndex([0,1,2,0,2,3]);g.computeVertexNormals();mesh(g,m);};
+    addQuad(new THREE.Vector3(p14.x,0,p14.z),new THREE.Vector3(p22.x,0,p22.z),p22,p14,bunkerMat);
+    addQuad(new THREE.Vector3(f14.x,0,f14.z),new THREE.Vector3(p14.x,0,p14.z),p14,f14,bunkerMat);
+    addQuad(new THREE.Vector3(f22.x,0,f22.z),new THREE.Vector3(p22.x,0,p22.z),p22,f22,bunkerMat);
+    addQuad(new THREE.Vector3(f14.x,.18,f14.z),new THREE.Vector3(f22.x,.18,f22.z),new THREE.Vector3(p22.x,.18,p22.z),new THREE.Vector3(p14.x,.18,p14.z),railBarrierMat);
+    line([[f14.x,f14.y+.85,f14.z],[p14.x,p14.y+.85,p14.z],[p22.x,p22.y+.85,p22.z],[f22.x,f22.y+.85,f22.z]],railCapMat,.06);
+  }
+  const doorPos=ringPoint(-18*Math.PI/180,tiers[0].rx+7.6*.66,tiers[0].rz+7.6*.71,1.65);
+  const doorFrame=box(2.2,3.1,.25,concrete,doorPos.x,doorPos.y,doorPos.z);doorFrame.rotation.y=-18*Math.PI/180;
+  const doorInner=box(1.5,2.5,.3,mat(0x202427),doorPos.x,doorPos.y-.2,doorPos.z);doorInner.rotation.y=-18*Math.PI/180;
   const batterEyeDeck=mat(0x202020,1,THREE.DoubleSide);
   for(const [tier,rows] of [[tiers[0],8],[tiers[1],14]]){
     ribbon(tier.rx,tier.rz,tier.rx+rows*.66,tier.rz+rows*.71,
@@ -340,19 +381,21 @@ export function createVenue(canvas, tiers, sections) {
   // The L3 seating projects over the L2 bowl. Its parapet and open black rail
   // sit several metres ahead of the third-row eye position, as seen in the
   // supplied 311-section reference view.
-  const l3From=-92*Math.PI/180,l3To=92*Math.PI/180;
+  const [l3FromDeg,l3ToDeg]=tierArcs.L3[0];
+  const l3From=l3FromDeg*Math.PI/180,l3To=l3ToDeg*Math.PI/180;
   const l3Offset=angle=>tierHeightOffset('L3',angle);
   const balconyDeck=mat(0xd9d8d0,1,THREE.DoubleSide);
-  ribbon(70.8,92.8,75,97,18.85,18.85,balconyDeck,l3From,l3To,56,l3Offset);
-  ribbon(70.8,92.8,70.8,92.8,17.9,18.9,balconyDeck,l3From,l3To,56,l3Offset);
-  arcRail(70.65,92.65,19.25,railMaterial,l3From,l3To,'L3');
-  arcRail(70.65,92.65,20.08,railMaterial,l3From,l3To,'L3');
+  const balconyRise=tiers[2].height-18.5;
+  ribbon(70.8,92.8,75,97,18.85+balconyRise,18.85+balconyRise,balconyDeck,l3From,l3To,56,l3Offset);
+  ribbon(70.8,92.8,70.8,92.8,17.9+balconyRise,18.9+balconyRise,balconyDeck,l3From,l3To,56,l3Offset);
+  arcRail(70.65,92.65,19.25+balconyRise,railMaterial,l3From,l3To,'L3');
+  arcRail(70.65,92.65,20.08+balconyRise,railMaterial,l3From,l3To,'L3');
   const balconyPostCount=57;
   const balconyPosts=new THREE.InstancedMesh(new THREE.CylinderGeometry(.047,.047,1.24,5),railMaterial,balconyPostCount);
   const balconyPost=new THREE.Object3D();
   for(let j=0;j<balconyPostCount;j++){
     const angle=l3From+(l3To-l3From)*j/(balconyPostCount-1);
-    balconyPost.position.copy(ringPoint(angle,70.65,92.65,19.46+l3Offset(angle)));
+    balconyPost.position.copy(ringPoint(angle,70.65,92.65,19.46+balconyRise+l3Offset(angle)));
     balconyPost.updateMatrix();balconyPosts.setMatrixAt(j,balconyPost.matrix);
   }
   balconyPosts.instanceMatrix.needsUpdate=true;balconyPosts.frustumCulled=false;scene.add(balconyPosts);
@@ -360,17 +403,17 @@ export function createVenue(canvas, tiers, sections) {
   // the third-row camera and the rail, instead of leaving a bare floor.
   const balconyChairMatrices=[[],[]],balconyChair=new THREE.Object3D();
   for(let row=0;row<2;row++){
-    const rx=72.3+row*1.35,rz=94.3+row*1.35,y=19.2+row*.7;
+    const rx=72.3+row*1.35,rz=94.3+row*1.35,y=19.2+balconyRise+row*.7;
     ribbon(rx-.25,rz-.25,rx+.48,rz+.48,y,y,balconyDeck,l3From,l3To,56,l3Offset);
     for(let j=0;j<640;j++){
       const angle=(j+.5)*Math.PI*2/640;
       // This balcony exists only over the infield. Using all L3 sections here
       // generated floating outfield chairs across both television bays.
       const homeAngle=Math.atan2(Math.sin(angle),Math.cos(angle));
-      if(homeAngle<l3From||homeAngle>l3To||inAisleDeg('L3',angle*180/Math.PI))continue;
+      if(homeAngle<l3From||homeAngle>l3To||Math.abs(homeAngle)<=l3SuiteLimit*Math.PI/180||inAisleDeg('L3',angle*180/Math.PI))continue;
       balconyChair.position.copy(ringPoint(angle,rx,rz,y+l3Offset(angle)));
       balconyChair.rotation.y=angle;balconyChair.updateMatrix();
-      balconyChairMatrices[((j*7+row*3)%11)<6?0:1].push(balconyChair.matrix.clone());
+      balconyChairMatrices[1].push(balconyChair.matrix.clone());
     }
   }
   balconyChairMatrices.forEach((matrices,palette)=>{
@@ -395,20 +438,53 @@ export function createVenue(canvas, tiers, sections) {
     const offset=angle=>tierHeightOffset(tier.id,angle);
     const R=tier.rx-.25,Rz=tier.rz-.25;
     const yTop=tier.height+.6,yBottom=Math.max(tiers[t-1].height+4.8,tier.height-7);
-    const gBottom=yBottom+(yTop-yBottom)*.34,gTop=yBottom+(yTop-yBottom)*.76;
-    for(const [from,to] of (tier.id==='L2'||tier.id==='L3'?splitAtScreenBays(arcs):arcs)){
+    for(const [from,to] of (tier.id==='L3'?splitL3Outfield(arcs):tier.id==='L2'?splitAtScreenBays(arcs):arcs)){
       const segments=Math.max(12,Math.ceil((to-from)*140/(Math.PI*2)));
-      ribbon(R,Rz,R,Rz,yBottom,yTop,suiteWallMat,from,to,segments,offset);                 // dark suite wall
+      const wallBottom=tier.id==='L3'&&from<Math.PI/2?yBottom-5:yBottom;
+      const gBottom=wallBottom+(yTop-wallBottom)*.34,gTop=wallBottom+(yTop-wallBottom)*.76;
+      ribbon(R,Rz,R,Rz,wallBottom,yTop,suiteWallMat,from,to,segments,offset);                 // dark suite wall
       ribbon(R-.09,Rz-.09,R-.09,Rz-.09,gBottom,gTop,suiteGlassMat,from,to,segments,offset); // horizontal glass window band
       ribbon(R-.05,Rz-.05,R-.05,Rz-.05,gTop,gTop+.09,suiteMullionMat,from,to,segments,offset);    // window header
       ribbon(R-.05,Rz-.05,R-.05,Rz-.05,gBottom-.09,gBottom,suiteMullionMat,from,to,segments,offset); // window sill
+      // The recessed concourse is divided into structural bays, so each
+      // level reads as a separate deck instead of a continuous dark stripe.
+      if(t>=2&&from<Math.PI/2){
+        const pierCount=Math.max(2,Math.round((to-from)*12/Math.PI));
+        for(let j=1;j<pierCount;j++){
+          const a=from+(to-from)*j/pierCount;
+          const p=ringPoint(a,R-.16,Rz-.16,(wallBottom+yTop)/2+offset(a));
+          const pier=box(.65,yTop-wallBottom,.75,concrete,p.x,p.y,p.z);
+          pier.rotation.y=a;
+        }
+      }
     }
     // Evenly spaced vertical mullions break the glass band into suite bays.
     const bays=arcs.flatMap(([from,to])=>{const n=Math.max(6,Math.round((to-from)*64/(Math.PI*2)));return Array.from({length:n+1},(_,j)=>from+(to-from)*j/n);});
+    const gBottom=yBottom+(yTop-yBottom)*.34,gTop=yBottom+(yTop-yBottom)*.76;
     const mullion=new THREE.InstancedMesh(new THREE.BoxGeometry(.12,gTop-gBottom,.1),suiteMullionMat,bays.length);
     const md=new THREE.Object3D();
     bays.forEach((a,j)=>{const p=ringPoint(a,R-.1,Rz-.1,(gBottom+gTop)/2+offset(a));md.position.copy(p);md.rotation.y=a;md.updateMatrix();mullion.setMatrixAt(j,md.matrix);});
     mullion.instanceMatrix.needsUpdate=true;mullion.frustumCulled=false;scene.add(mullion);
+  }
+  // VIP suite boxes directly behind the 3 front rows in the middle of L3.
+  const l3SuiteFrom=-l3SuiteLimit*Math.PI/180,l3SuiteTo=l3SuiteLimit*Math.PI/180;
+  const l3SuiteBaseY=tiers[2].height+tierSeatLift('L3')+3*.72,l3SuiteTopY=l3SuiteBaseY+4.4;
+  const l3SuiteGlassMat=new THREE.MeshStandardMaterial({color:0x8fa1a8,roughness:.22,metalness:.15,emissive:0x364247,emissiveIntensity:.45,side:THREE.DoubleSide});
+  ribbon(76.95,99.1,78.2,100.4,l3SuiteBaseY,l3SuiteBaseY,concrete,l3SuiteFrom,l3SuiteTo,48,l3Offset);
+  ribbon(78,100.2,78,100.2,l3SuiteBaseY,l3SuiteBaseY+.75,suiteWallMat,l3SuiteFrom,l3SuiteTo,48,l3Offset);
+  ribbon(77.92,100.12,77.92,100.12,l3SuiteBaseY+.75,l3SuiteTopY-.7,l3SuiteGlassMat,l3SuiteFrom,l3SuiteTo,48,l3Offset);
+  ribbon(77.7,99.9,78.1,100.3,l3SuiteTopY-.7,l3SuiteTopY,concrete,l3SuiteFrom,l3SuiteTo,48,l3Offset);
+  for(let deg=-l3SuiteLimit;deg<=l3SuiteLimit;deg+=3){
+    const a=deg*Math.PI/180,isBay=(deg+l3SuiteLimit)%6===0;
+    const p=ringPoint(a,77.88,100.08,(l3SuiteBaseY+l3SuiteTopY-.35)/2+l3Offset(a));
+    const post=box(isBay?.42:.1,l3SuiteTopY-l3SuiteBaseY-.35,isBay?.32:.12,isBay?concrete:suiteMullionMat,p.x,p.y,p.z);
+    post.rotation.y=a;
+  }
+  for(const deg of [-l3SuiteLimit,l3SuiteLimit]){
+    const a=deg*Math.PI/180;
+    const p=ringPoint(a,77.55,99.75,(l3SuiteBaseY+l3SuiteTopY)/2+l3Offset(a));
+    const endCap=box(.25,l3SuiteTopY-l3SuiteBaseY,1.2,concrete,p.x,p.y,p.z);
+    endCap.rotation.y=a;
   }
   // Blue structural piers punctuate the dark concourse behind the infield B1 seats.
   const lowerPierMat=new THREE.MeshBasicMaterial({color:0x245fbd,toneMapped:false});
@@ -419,10 +495,10 @@ export function createVenue(canvas, tiers, sections) {
   // Home-plate press boxes interrupt the otherwise continuous suite ring.
   const pressWall=new THREE.MeshBasicMaterial({color:0xd2d0c6,toneMapped:false});
   const pressWindow=new THREE.MeshBasicMaterial({color:0x30383b,toneMapped:false});
-  box(35,6.2,1.1,pressWall,0,22.1,85);
-  box(36,.35,2.1,railMaterial,0,25.4,85);
-  box(36,.45,2.1,concrete,0,18.8,85);
-  for(let i=0;i<12;i++)box(1.55,2.7,.08,pressWindow,(i-5.5)*2.65,22.2,84.38);
+  box(24,6.2,1.1,pressWall,0,22.2,89.4);
+  box(25,.35,2.1,railMaterial,0,25.5,89.4);
+  box(25,.45,2.1,concrete,0,18.9,89.4);
+  for(let i=0;i<12;i++)box(1.25,2.7,.08,pressWindow,(i-5.5)*1.85,22.3,88.78);
   // Cheer seats use the mapped B1 sections above.  No extra free-standing
   // rings are generated between those sections and the playing field.
   const audience=new THREE.Group();scene.add(audience);
@@ -443,8 +519,9 @@ export function createVenue(canvas, tiers, sections) {
     if(!tierContainsAngle(tier.id,a))continue;
     const homeSide=Math.abs(Math.atan2(Math.sin(a),Math.cos(a)))*180/Math.PI;
     if(tier.id==='B1'&&homeSide<100&&homeSide>b1FanLimit(r))continue;
-    const allowedRows=tier.id==='B1'?(homeSide<100?12:8):tier.id==='L2'?(homeSide>=102?14:8):tier.id==='L3'&&homeSide>=102?2:8;
+    const allowedRows=tier.id==='B1'?(homeSide<100?12:8):tier.id==='L2'?(homeSide>=102?14:8):tier.id==='L3'?(homeSide>=120?2:homeSide>=102?0:homeSide<=l3SuiteLimit?3:8):tier.id==='L4'||tier.id==='L5'?10:8;
     if(r>=allowedRows)continue;
+    if(t>=2&&homeSide<100&&seed%7!==0)continue;
     if((tier.id==='B1'||tier.id==='L2')&&homeSide>169)continue;
     if((tier.id==='L2'||tier.id==='L3')&&inScreenBay(a*180/Math.PI))continue;
     if(tier.id==='B1'&&r<recessedVoidRows&&homeSide>14&&homeSide<22)continue;
@@ -644,15 +721,6 @@ export function createVenue(canvas, tiers, sections) {
     const capRail=box(d,.18,.22,wallTopMat,mid[0],2.95,mid[2]);capRail.rotation.y=wall.rotation.y;
   }
   const baseballMarkings=[];
-  for(const side of [-1,1]){
-    // The team areas sit against the lower seating, beyond the foul lines.
-    const dugout=new THREE.Group();dugout.position.set(side*40,0,44);dugout.rotation.y=side*Math.PI/4;diamond.add(dugout);
-    const fascia=side<0?mat(0x9b5b24):mat(0x9c2022);
-    addTo(dugout,new THREE.BoxGeometry(10,1.6,2.6),fascia,0,.8,0);
-    addTo(dugout,new THREE.BoxGeometry(9,.9,.15),mat(0x1d2122),0,1.45,-1.34);
-    addTo(dugout,new THREE.BoxGeometry(10.6,.23,3),fascia,0,1.8,0);
-    baseballMarkings.push(dugout);
-  }
   // The reference keeps the infield green, with separate dirt islands at each
   // base and home plate instead of one solid clay diamond.
   for(const [x,z,r] of [[0,49,5.5],[-19.4,29.6,3.2],[19.4,29.6,3.2],[0,10.2,2.5]]){
