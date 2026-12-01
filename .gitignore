@@ -18,6 +18,7 @@ test-results/
 *.bak
 tmp/
 temp/
+graft/
 
 # Editor, OS, and agent caches
 .vscode/
