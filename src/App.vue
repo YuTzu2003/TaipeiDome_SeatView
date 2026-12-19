@@ -76,7 +76,7 @@ export default {
   }
 
   function drawSeats() {
-    const {w,h}=size();ctx.fillStyle='#111a21';ctx.fillRect(0,0,w,h);
+    const {w,h}=size();ctx.fillStyle='#000000';ctx.fillRect(0,0,w,h);
     const pad=Math.max(22,Math.min(65,w*.08)),top=90;
     const gridW=w-pad*2,gridH=h-top-55,cellW=gridW/12,cellH=gridH/8;
     ctx.fillStyle='#a4adb1';ctx.font='12px sans-serif';ctx.textAlign='left';ctx.fillText(`${state.section.tier.id} · ${state.section.id} 區 / 估算座位格`,pad,28);
