@@ -1,5 +1,4 @@
 // Label centres on the supplied 1684 ? 2382 official plan.
-export const planImageUrl = new URL('../img/TaipeiDome.png', import.meta.url).href;
 const anchors = {};
 function band(tier, first, points) { points.forEach(([x, y], i) => anchors[`${tier}:${first + i}`] = { x, y }); }
 band('B1', 102, [[1275, 935], [1260, 1015], [1220, 1100], [1195, 1185], [1160, 1265], [1135, 1355], [1080, 1430], [1035, 1480], [985, 1515], [950, 1580], [890, 1580], [820, 1590], [750, 1580], [685, 1580], [645, 1515], [595, 1480], [550, 1430], [500, 1355], [470, 1265], [430, 1185], [410, 1100], [370, 1015], [350, 935]]);
