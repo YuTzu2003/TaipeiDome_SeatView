@@ -45,13 +45,13 @@ export default {
   setup(){
     const frame=ref(null),mapCanvas=ref(null),venueCanvas=ref(null),rippleEffect=ref(null),transitioning=ref(false);
     const introVisible=ref(true),lensMode=ref('glass'),lensOpen=ref(false),lensSnapshot=ref(''),glitchBurst=ref(0),glitchVisible=ref(false);
-    const sceneOptions=[{value:'venue',label:'空場模型',color:'#8bd3e6'},{value:'baseball',label:'棒球比賽示意',color:'#85df72'},{value:'concert',label:'演唱會示意',color:'#ed87d8'}];
+    const sceneOptions=[{value:'venue',label:'空場模型',color:'#8bd3e6'},{value:'baseball',label:'棒球比賽',color:'#85df72'},{value:'concert',label:'演唱會',color:'#ed87d8'}];
     let introTimer,glitchTimer;
     const state=reactive({step:'overview',sceneMode:'baseball',viewPreset:'roof',sectionId:'',section:null,row:4,seat:6,seatPov:false,seatDetail:false,yaw:DEFAULT_OVERVIEW_VIEW.yaw,pitch:DEFAULT_OVERVIEW_VIEW.pitch,zoom:DEFAULT_OVERVIEW_VIEW.zoom,panX:0,panZ:0,camPanX:0,camPanY:0,seatHits:[]});
     const steps=[{id:'overview',label:'俯瞰場館'},{id:'map',label:'選擇區域'},{id:'seats',label:'查看座位'}];
     const selectedSection=computed(()=>sections.find(s=>s.id===state.sectionId)||null);
     const is3d=computed(()=>state.step==='overview'||(state.step==='seats'&&state.seatPov));
-    const sceneBadge=computed(()=>({venue:'空場模型',baseball:'棒球比賽示意',concert:'演唱會示意'})[state.sceneMode]);
+    const sceneBadge=computed(()=>({venue:'空場模型',baseball:'棒球比賽',concert:'演唱會'})[state.sceneMode]);
     const roofState=computed(()=>state.viewPreset==='first'?'??????':state.viewPreset==='third'?'??????':state.viewPreset==='top'?'球場俯瞰':state.viewPreset==='home'?'本壘後方':state.viewPreset==='outfield'?'外野看內野':state.zoom<1.1?'完整屋頂':state.zoom<2.2?'屋頂漸透':state.zoom<5?'透視場內':'近看座椅');
     const viewTag=computed(()=>state.step==='overview'?`${roofState.value} · ${sceneBadge.value}`:state.step==='map'?'官方分區對位':state.seatDetail?'黑白座椅模型':state.seatPov?`${state.sectionId} 區 · ${state.row} 排 / ${state.seat} 號`:`${state.sectionId} 區 · 座位視角`);
     let ctx,venue,observer,transitionTimer,finishTimer,animationFrame,lastFrame=0,lastRender=0;
@@ -287,13 +287,13 @@ export default {
       <aside class="control-column">
         <Transition name="panel-slide" mode="out-in">
         <div v-if="step==='overview'" key="overview" class="panel active">
-          <div class="panel-heading"><span class="panel-kicker">EXPLORE / 01</span><h2>從屋頂走進看台</h2><p>先看完整屋頂與周邊街景示意，向內縮放時屋頂逐漸透視。點選看台後可一路靠近座椅；棒球和演唱會模式都有會動的模擬觀眾。</p></div>
+          <div class="panel-heading"><span class="panel-kicker">EXPLORE / 01</span><h2>巨蛋視角</h2><p>滾輪縮放可從外觀看到場內，點選看台區域可查看座位。</p></div>
           <div class="info-row"><span>場館</span><strong>臺北大巨蛋</strong></div><div class="info-row"><span>目前場景</span><strong>{{sceneBadge}}</strong></div>
           <button class="secondary-button lens-open-button" type="button" @click="openLens">檢視目前視角 · 玻璃／掃描</button>
           <div class="camera-presets" aria-label="場館視角"><button type="button" :class="{active:viewPreset==='roof'}" @click="selectViewPreset('roof')">屋頂透視</button><button type="button" :class="{active:viewPreset==='home'}" @click="selectViewPreset('home')">本壘後方</button><button type="button" :class="{active:viewPreset==='top'}" @click="selectViewPreset('top')">正上方俯瞰</button><button type="button" :class="{active:viewPreset==='outfield'}" @click="selectViewPreset('outfield')">外野看內野</button></div>
           <div class="zoom-control"><label for="overview-zoom">鏡頭距離 · {{roofState}}</label><input id="overview-zoom" type="range" min="0.55" :max="viewPreset==='top'?5.5:14" step="0.05" v-model.number="zoom" @input="changeOverviewZoom"><div><span>外觀</span><span>透視</span><span>座椅</span></div></div>
           <button class="secondary-button" type="button" @click="approachSection">{{selectedSection ? '靠近 '+selectedSection.id+' 區座椅' : '靠近本壘後方座椅'}}</button>
-          <div class="tip"><span class="tip-icon">✳</span><p>{{selectedSection ? '已定位 '+selectedSection.id+' 區；可繼續縮放或進入平面圖。' : '點選 3D 看台可選區，也能進入平面圖查看完整分區。'}}</p></div>
+          <div v-if="selectedSection" class="tip"><span class="tip-icon">✳</span><p>已定位 {{selectedSection.id}} 區；可繼續縮放或進入平面圖。</p></div>
         </div>
         <div v-else-if="step==='map'" key="map" class="panel active"><div class="panel-heading"><span class="panel-kicker">SELECT / 02</span><h2>選一個看台區域</h2><p>點選看台區域後，會自動進入該區的座位視角。</p></div><div class="map-key"><span><i class="key-dot key-b1"></i> B1</span><span><i class="key-dot key-l2"></i> L2</span><span><i class="key-dot key-vip"></i> L3／VIP</span><span><i class="key-dot key-l4"></i> L4</span><span><i class="key-dot key-l5"></i> L5</span></div><div class="selected-card"><Ripple ref="rippleEffect" class="card-ripple" :amplitude="0.18" :refraction="24" :dispersion="0.08" trigger="none" /><span>{{selectedSection?'已選擇區域':'尚未選擇區域'}}</span><strong>{{selectedSection ? selectedSection.tier.id+' · '+selectedSection.id+' 區' : '點選左側平面圖'}}</strong><small v-if="selectedSection">{{selectedSection.tier.label+' · '+selectedSection.side}}</small></div><div class="map-scene-controls"><label>模擬場景</label><ParticleSelect class="scene-particle-select" aria-label="模擬場景" :items="sceneOptions" :model-value="sceneMode" :color="sceneOptions.find(item=>item.value===sceneMode)?.color" :speed="1.35" :swatches="true" @update:model-value="sceneMode=$event;changeScene()" /></div></div>
         <div v-else key="seats" class="panel active">
