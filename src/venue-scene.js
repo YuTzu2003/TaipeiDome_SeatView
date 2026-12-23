@@ -1024,6 +1024,14 @@ export function createVenue(canvas, tiers, sections) {
     }
   }
 
+  // Screen-space pan (fractions of the viewport height) applied after lookAt.
+  let panFx = 0, panFy = 0;
+  function setPan(x = 0, y = 0) { panFx = x; panFy = y; }
+  function applyPan(dist, fov) {
+    if (!panFx && !panFy) return;
+    const unit = 2 * Math.tan(THREE.MathUtils.degToRad(fov) / 2) * dist;
+    camera.translateX(-panFx * unit); camera.translateY(panFy * unit);
+  }
   function render(position, target, yaw = 0, pitch = 0, zoom = 1) {
     camera.position.set(position.x, position.y, position.z);
     const direction = new THREE.Vector3(target.x - position.x, target.y - position.y, target.z - position.z).normalize();
@@ -1031,7 +1039,8 @@ export function createVenue(canvas, tiers, sections) {
     const right = new THREE.Vector3().crossVectors(direction, new THREE.Vector3(0, 1, 0)).normalize();
     direction.applyAxisAngle(right, pitch);
     camera.lookAt(camera.position.clone().add(direction));
-    camera.fov = THREE.MathUtils.clamp(70 / zoom, 38, 95); camera.updateProjectionMatrix(); renderer.render(scene, camera);
+    camera.fov = THREE.MathUtils.clamp(70 / zoom, 38, 95); camera.updateProjectionMatrix();
+    applyPan(60, camera.fov); renderer.render(scene, camera);
   }
   const raycaster = new THREE.Raycaster();
   function renderOverview(yaw = 0, tilt = 0, zoom = 1, selectedId = null) {
@@ -1057,9 +1066,10 @@ export function createVenue(canvas, tiers, sections) {
     if (focus) {
       const nearAngle = focus.angle * Math.PI / 180 + yaw;
       const near = new THREE.Vector3(target.x - Math.sin(nearAngle) * distance * .68, target.y + distance * .62 + tilt * distance * .25, target.z - Math.cos(nearAngle) * distance * .68);
-      camera.position.lerp(near, THREE.MathUtils.smoothstep(zoom, 3.5, 6));
+      camera.position.lerp(near, THREE.MathUtils.smoothstep(zoom, 2.2, 3.4));
     }
-    camera.lookAt(target); camera.fov = 58; camera.updateProjectionMatrix(); renderer.render(scene, camera);
+    camera.lookAt(target); camera.fov = 58; camera.updateProjectionMatrix();
+    applyPan(distance, 58); renderer.render(scene, camera);
   }
   function renderSeat(position, target, yaw = 0, pitch = 0, zoom = 1, hideAudience = false, audienceFraction = 1, roofOpacity = .9) {
     streets.visible = false;
@@ -1082,13 +1092,13 @@ export function createVenue(canvas, tiers, sections) {
     const a = side * 43 * Math.PI / 180, p = ringPoint(a, 68.2, 75.5, 5.8);
     renderSeat({ x: p.x, y: p.y, z: p.z }, { x: 0, y: 3, z: -8 }, yaw, pitch, zoom, false, 1, .7);
   }
-  function renderTopView(zoom = 1, panX = 0, panZ = 0) {
+  function renderTopView(zoom = 1, panX = 0, panZ = 0, yaw = 0) {
     streets.visible = false; setAudienceDensity(1); audience.visible = simulationMode !== 'venue';
     roof.visible = false; roofInterior.visible = false; roofLattice.visible = false;
     for (const part of roofParts) part.visible = false;
     for (const part of sectionMeshes) part.visible = false;
     outerWall.transparent = false; outerWall.opacity = 1; outerWall.depthWrite = true;
-    camera.up.set(0, 0, -1);
+    camera.up.set(-Math.sin(yaw), 0, -Math.cos(yaw));
     // At the default 16:9 canvas, the previous 155 m camera height clipped
     // the long north/south ends. Frame the complete bowl around its center.
     const topTargetZ = -7 + panZ, topHeight = THREE.MathUtils.clamp(215 / zoom, 38, 460);
@@ -1117,5 +1127,5 @@ export function createVenue(canvas, tiers, sections) {
     return id;
   }
   function resize(w, h) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
-  return { renderOverview, renderSeat, renderBaselineView, renderHomeView, renderTopView, renderOutfieldView, pickSection, resize, setSimulationMode, updateSimulation };
+  return { renderOverview, renderSeat, renderBaselineView, renderHomeView, renderTopView, renderOutfieldView, pickSection, setPan, resize, setSimulationMode, updateSimulation };
 }

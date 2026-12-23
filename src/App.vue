@@ -45,13 +45,13 @@ export default {
   setup(){
     const frame=ref(null),mapCanvas=ref(null),venueCanvas=ref(null),rippleEffect=ref(null),transitioning=ref(false);
     const introVisible=ref(true),lensMode=ref('glass'),lensOpen=ref(false),lensSnapshot=ref(''),glitchBurst=ref(0),glitchVisible=ref(false);
-    const sceneOptions=[{value:'venue',label:'空場模型',color:'#8bd3e6'},{value:'baseball',label:'棒球比賽示意',color:'#85df72'},{value:'concert',label:'演唱會示意',color:'#ed87d8'}];
+    const sceneOptions=[{value:'venue',label:'空場模型',color:'#8bd3e6'},{value:'baseball',label:'棒球比賽',color:'#85df72'},{value:'concert',label:'演唱會',color:'#ed87d8'}];
     let introTimer,glitchTimer;
-    const state=reactive({step:'overview',sceneMode:'baseball',viewPreset:'roof',sectionId:'',section:null,row:4,seat:6,seatPov:false,seatDetail:false,yaw:DEFAULT_OVERVIEW_VIEW.yaw,pitch:DEFAULT_OVERVIEW_VIEW.pitch,zoom:DEFAULT_OVERVIEW_VIEW.zoom,panX:0,panZ:0,seatHits:[]});
+    const state=reactive({step:'overview',sceneMode:'baseball',viewPreset:'roof',sectionId:'',section:null,row:4,seat:6,seatPov:false,seatDetail:false,yaw:DEFAULT_OVERVIEW_VIEW.yaw,pitch:DEFAULT_OVERVIEW_VIEW.pitch,zoom:DEFAULT_OVERVIEW_VIEW.zoom,panX:0,panZ:0,camPanX:0,camPanY:0,seatHits:[]});
     const steps=[{id:'overview',label:'俯瞰場館'},{id:'map',label:'選擇區域'},{id:'seats',label:'查看座位'}];
     const selectedSection=computed(()=>sections.find(s=>s.id===state.sectionId)||null);
     const is3d=computed(()=>state.step==='overview'||(state.step==='seats'&&state.seatPov));
-    const sceneBadge=computed(()=>({venue:'空場模型',baseball:'棒球比賽示意',concert:'演唱會示意'})[state.sceneMode]);
+    const sceneBadge=computed(()=>({venue:'空場模型',baseball:'棒球比賽',concert:'演唱會'})[state.sceneMode]);
     const roofState=computed(()=>state.viewPreset==='first'?'??????':state.viewPreset==='third'?'??????':state.viewPreset==='top'?'球場俯瞰':state.viewPreset==='home'?'本壘後方':state.viewPreset==='outfield'?'外野看內野':state.zoom<1.1?'完整屋頂':state.zoom<2.2?'屋頂漸透':state.zoom<5?'透視場內':'近看座椅');
     const viewTag=computed(()=>state.step==='overview'?`${roofState.value} · ${sceneBadge.value}`:state.step==='map'?'官方分區對位':state.seatDetail?'黑白座椅模型':state.seatPov?`${state.sectionId} 區 · ${state.row} 排 / ${state.seat} 號`:`${state.sectionId} 區 · 座位視角`);
     let ctx,venue,observer,transitionTimer,finishTimer,animationFrame,lastFrame=0,lastRender=0;
@@ -97,7 +97,7 @@ export default {
       if(!venue||!mapCanvas.value.width)return;
       if(is3d.value){
         if(state.step==='overview'){
-          if(state.viewPreset==='top')venue.renderTopView(cameraView.zoom,state.panX,state.panZ);
+          if(state.viewPreset==='top')venue.renderTopView(cameraView.zoom,state.panX,state.panZ,cameraView.yaw);
           else if(state.viewPreset==='home')venue.renderHomeView(cameraView.yaw,cameraView.pitch,cameraView.zoom);
           else if(['first','third'].includes(state.viewPreset))venue.renderBaselineView(state.viewPreset==='first'?1:-1,cameraView.yaw,cameraView.pitch,cameraView.zoom);
           else if(state.viewPreset==='outfield')venue.renderOutfieldView(cameraView.yaw,cameraView.pitch,cameraView.zoom);
@@ -119,7 +119,7 @@ export default {
       }
     }
     function resize(){if(!frame.value)return;const {w,h}=size(),dpr=Math.min(devicePixelRatio||1,2);mapCanvas.value.width=Math.round(w*dpr);mapCanvas.value.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);venue.resize(w,h);draw();}
-    function snapCamera(){cameraView.yaw=state.yaw;cameraView.pitch=state.pitch;cameraView.zoom=state.zoom;}
+    function snapCamera(){state.camPanX=0;state.camPanY=0;venue?.setPan(0,0);cameraView.yaw=state.yaw;cameraView.pitch=state.pitch;cameraView.zoom=state.zoom;}
     function animate(now){
       animationFrame=requestAnimationFrame(animate);
       const elapsed=Math.min(now-lastFrame||16,50);lastFrame=now;
@@ -176,26 +176,32 @@ export default {
     watch(selectedSection,section=>{state.section=section;state.row=4;state.seat=6;nextTick(draw);});
     let down=null;
     function topWorldPerPixel(zoom){const {w,h}=size();return 1/(Math.min((w-32)/1200,(h-32)/1640)*zoom);}
-    function pointerDown(event){down={x:event.clientX,y:event.clientY,lastX:event.clientX,lastY:event.clientY,moved:false};event.currentTarget.setPointerCapture(event.pointerId);}
+    function pointerDown(event){if(event.button===1)event.preventDefault();down={button:event.button,x:event.clientX,y:event.clientY,lastX:event.clientX,lastY:event.clientY,moved:false};event.currentTarget.setPointerCapture(event.pointerId);}
     function pointerMove(event){
       if(!down||!is3d.value)return;
       const dx=event.clientX-down.lastX,dy=event.clientY-down.lastY;
       if(Math.abs(event.clientX-down.x)+Math.abs(event.clientY-down.y)>5)down.moved=true;
+      const topView=state.step==='overview'&&state.viewPreset==='top';
+      // 左鍵/右鍵拖曳=旋轉(俯瞰圖:左鍵平移、右鍵旋轉);中鍵拖曳=平移;左鍵輕點=選取
       if(down.moved){
-        if(state.step==='overview'&&state.viewPreset==='top'){
-          const scale=topWorldPerPixel(state.zoom);
-          state.panX=clamp(state.panX-dx*scale,-80,80);
-          state.panZ=clamp(state.panZ-dy*scale,-95,95);
+        if(topView&&down.button!==2){
+          const scale=topWorldPerPixel(state.zoom),c=Math.cos(cameraView.yaw),sn=Math.sin(cameraView.yaw);
+          state.panX=clamp(state.panX-scale*(dx*c+dy*sn),-80,80);
+          state.panZ=clamp(state.panZ-scale*(-dx*sn+dy*c),-95,95);
           draw();
+        }else if(down.button===1){
+          const h=venueCanvas.value.getBoundingClientRect().height||1;
+          state.camPanX=clamp(state.camPanX+dx/h,-1.5,1.5);state.camPanY=clamp(state.camPanY+dy/h,-1.5,1.5);
+          venue.setPan(state.camPanX,state.camPanY);draw();
         }else{
           state.yaw-=dx*.0045;
-          state.pitch=clamp(state.pitch+dy*.0035,state.step==='overview'?-.46:-.35,state.step==='overview'?.34:.35);
+          if(!topView)state.pitch=clamp(state.pitch+dy*.0035,state.step==='overview'?-.46:-.35,state.step==='overview'?.34:.35);
         }
       }
       down.lastX=event.clientX;down.lastY=event.clientY;
     }
     function pointerUp(event){
-      if(!down)return;const moved=down.moved;down=null;if(moved)return;
+      if(!down)return;const {moved,button}=down;down=null;if(moved||button!==0)return;
       const rect=event.currentTarget.getBoundingClientRect(),x=event.clientX-rect.left,y=event.clientY-rect.top;
       if(state.step==='overview'){
         const id=venue.pickSection(x,y,rect.width,rect.height);
@@ -215,8 +221,9 @@ export default {
         const rect=event.currentTarget.getBoundingClientRect();
         const x=event.clientX-rect.left-rect.width/2,y=event.clientY-rect.top-rect.height/2;
         const scaleChange=topWorldPerPixel(before)-topWorldPerPixel(state.zoom);
-        state.panX=clamp(state.panX+x*scaleChange,-80,80);
-        state.panZ=clamp(state.panZ+y*scaleChange,-95,95);
+        const c=Math.cos(cameraView.yaw),sn=Math.sin(cameraView.yaw);
+        state.panX=clamp(state.panX+scaleChange*(x*c+y*sn),-80,80);
+        state.panZ=clamp(state.panZ+scaleChange*(-x*sn+y*c),-95,95);
         cameraView.zoom=state.zoom;
         draw();
       }
@@ -235,7 +242,7 @@ export default {
       for(const canvas of [mapCanvas.value,venueCanvas.value]){
         canvas.addEventListener('pointerdown',pointerDown);canvas.addEventListener('pointermove',pointerMove);
         canvas.addEventListener('pointerup',pointerUp);canvas.addEventListener('pointercancel',()=>down=null);
-        canvas.addEventListener('wheel',wheel,{passive:false});
+        canvas.addEventListener('wheel',wheel,{passive:false});canvas.addEventListener('contextmenu',e=>e.preventDefault());canvas.addEventListener('auxclick',e=>e.preventDefault());
       }
       const params=new URLSearchParams(window.location.search);
       if(['top','home','outfield'].includes(params.get('view')))selectViewPreset(params.get('view'));
@@ -272,7 +279,7 @@ export default {
           <div v-if="introVisible && step==='overview'" class="scene-intro" aria-hidden="true"><WireframeObject class="scene-intro-model" :src="domeOutline" line-color="#e6ff76" node-color="#e6ff76" :auto-rotate="true" :orbit="false" :scan="0.9" :float-intensity="0.4" /><div class="scene-intro-copy"><span>TAIPEI DOME / EXPLORER</span><strong>從場館走向你的座位</strong></div></div>
           <div class="scene-grain" aria-hidden="true"></div>
           <div v-if="step!=='map'" class="scene-mode-controls scene-mode-floating"><label id="scene-mode-label">模擬場景</label><button class="text-button" type="button" @click="resetView">重設視角</button><ParticleSelect class="scene-particle-select" aria-label="模擬場景" :items="sceneOptions" :model-value="sceneMode" :color="sceneOptions.find(item=>item.value===sceneMode)?.color" :speed="1.35" :swatches="true" @update:model-value="sceneMode=$event;changeScene()" /></div>
-          <div class="scene-hud"><span>{{viewTag}}</span><span>{{is3d ? step==='overview'&&viewPreset==='top' ? '拖曳平移 · 指向縮放' : '拖曳旋轉 · 滾輪縮放' : step==='map' ? '點選色塊選區' : '點選位置查看視角'}}</span></div>
+          <div class="scene-hud"><span>{{viewTag}}</span><span>{{is3d ? step==='overview'&&viewPreset==='top' ? '左/中鍵拖曳平移 · 右鍵旋轉 · 滾輪縮放' : '左/右鍵拖曳旋轉 · 中鍵平移 · 滾輪縮放' : step==='map' ? '點選色塊選區' : '點選位置查看視角'}}</span></div>
           <div v-if="step==='overview'" class="view-switch"><span>鏡頭距離</span><strong>{{roofState}}</strong></div>
           <div v-if="lensOpen && is3d" class="lens-dialog" role="dialog" aria-modal="true" aria-label="檢視目前場館視角"><div class="lens-dialog-toolbar"><strong>目前視角檢視</strong><div><button type="button" :class="{active:lensMode==='glass'}" @click="lensMode='glass'">玻璃透鏡</button><button type="button" :class="{active:lensMode==='magnify'}" @click="lensMode='magnify'">掃描放大</button><button type="button" @click="lensOpen=false">關閉</button></div></div><component :is="lensMode==='glass' ? 'Glass' : 'Magnify'" class="lens-dialog-effect" v-bind="{size:lensMode==='glass'?90:115,zoom:2,targets:'.lens-dialog-image',color:lensMode==='magnify' ? [0.9,1,0.46] : undefined}"><img class="lens-dialog-image" :src="lensSnapshot" alt="目前場館視角畫面"></component></div>
         </div>
@@ -280,13 +287,13 @@ export default {
       <aside class="control-column">
         <Transition name="panel-slide" mode="out-in">
         <div v-if="step==='overview'" key="overview" class="panel active">
-          <div class="panel-heading"><span class="panel-kicker">EXPLORE / 01</span><h2>從屋頂走進看台</h2><p>先看完整屋頂與周邊街景示意，向內縮放時屋頂逐漸透視。點選看台後可一路靠近座椅；棒球和演唱會模式都有會動的模擬觀眾。</p></div>
+          <div class="panel-heading"><span class="panel-kicker">EXPLORE / 01</span><h2>巨蛋視角</h2><p>滾輪縮放可從外觀看到場內，點選看台區域可查看座位。</p></div>
           <div class="info-row"><span>場館</span><strong>臺北大巨蛋</strong></div><div class="info-row"><span>目前場景</span><strong>{{sceneBadge}}</strong></div>
           <button class="secondary-button lens-open-button" type="button" @click="openLens">檢視目前視角 · 玻璃／掃描</button>
           <div class="camera-presets" aria-label="場館視角"><button type="button" :class="{active:viewPreset==='roof'}" @click="selectViewPreset('roof')">屋頂透視</button><button type="button" :class="{active:viewPreset==='home'}" @click="selectViewPreset('home')">本壘後方</button><button type="button" :class="{active:viewPreset==='top'}" @click="selectViewPreset('top')">正上方俯瞰</button><button type="button" :class="{active:viewPreset==='outfield'}" @click="selectViewPreset('outfield')">外野看內野</button></div>
           <div class="zoom-control"><label for="overview-zoom">鏡頭距離 · {{roofState}}</label><input id="overview-zoom" type="range" min="0.55" :max="viewPreset==='top'?5.5:14" step="0.05" v-model.number="zoom" @input="changeOverviewZoom"><div><span>外觀</span><span>透視</span><span>座椅</span></div></div>
           <button class="secondary-button" type="button" @click="approachSection">{{selectedSection ? '靠近 '+selectedSection.id+' 區座椅' : '靠近本壘後方座椅'}}</button>
-          <div class="tip"><span class="tip-icon">✳</span><p>{{selectedSection ? '已定位 '+selectedSection.id+' 區；可繼續縮放或進入平面圖。' : '點選 3D 看台可選區，也能進入平面圖查看完整分區。'}}</p></div>
+          <div v-if="selectedSection" class="tip"><span class="tip-icon">✳</span><p>已定位 {{selectedSection.id}} 區；可繼續縮放或進入平面圖。</p></div>
         </div>
         <div v-else-if="step==='map'" key="map" class="panel active"><div class="panel-heading"><span class="panel-kicker">SELECT / 02</span><h2>選一個看台區域</h2><p>點選看台區域後，會自動進入該區的座位視角。</p></div><div class="map-key"><span><i class="key-dot key-b1"></i> B1</span><span><i class="key-dot key-l2"></i> L2</span><span><i class="key-dot key-vip"></i> L3／VIP</span><span><i class="key-dot key-l4"></i> L4</span><span><i class="key-dot key-l5"></i> L5</span></div><div class="selected-card"><Ripple ref="rippleEffect" class="card-ripple" :amplitude="0.18" :refraction="24" :dispersion="0.08" trigger="none" /><span>{{selectedSection?'已選擇區域':'尚未選擇區域'}}</span><strong>{{selectedSection ? selectedSection.tier.id+' · '+selectedSection.id+' 區' : '點選左側平面圖'}}</strong><small v-if="selectedSection">{{selectedSection.tier.label+' · '+selectedSection.side}}</small></div><div class="map-scene-controls"><label>模擬場景</label><ParticleSelect class="scene-particle-select" aria-label="模擬場景" :items="sceneOptions" :model-value="sceneMode" :color="sceneOptions.find(item=>item.value===sceneMode)?.color" :speed="1.35" :swatches="true" @update:model-value="sceneMode=$event;changeScene()" /></div></div>
         <div v-else key="seats" class="panel active">
