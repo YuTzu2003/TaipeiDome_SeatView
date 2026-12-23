@@ -29,6 +29,15 @@ npm run dev
 
 啟動後，在瀏覽器開啟終端機顯示的本機網址。
 
+### GitHub Pages 部署
+
+執行 `npm run build` 會將網站輸出到 `docs/`。將變更合併至 `main` 後，在 GitHub 專案的 **Settings → Pages → Build and deployment** 設定：
+
+- **Source**：Deploy from a branch
+- **Branch**：`main`，資料夾選擇 `/docs`
+
+之後更新網站時，重新建置並將 `docs/` 的變更推送到 `main` 即可，不需要 GitHub Actions 部署工作流程。
+
 ### 使用技術
 - `Vue 3` 管理操作介面、場景切換以及看台分區和座位選擇。
 - `Three.js` 繪製 3D 場館、座椅、球員、舞台與觀眾，並提供不同的攝影機視角。
