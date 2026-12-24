@@ -1,4 +1,5 @@
 <script lang="ts">
+import { createContentSnapshot } from "./content-snapshot.js";
 const canvasDimensionLimits = new WeakMap<WebGLRenderingContext | WebGL2RenderingContext, number>();
 
 function getCanvasPixelRatio(
@@ -498,6 +499,14 @@ export function createMagnify(
 
   let contentDirty = false;
   let wake = () => {};
+  let hasContent = htmlInCanvas;
+  const snapshot = htmlInCanvas
+    ? null
+    : createContentSnapshot(content, output, () => {
+        contentDirty = true;
+        hasContent = true;
+        wake();
+      });
 
   if (htmlInCanvas) {
     paintable.onpaint = () => {
@@ -612,13 +621,15 @@ export function createMagnify(
         source.height = sourceHeight;
       }
       paintable.requestPaint!();
+    } else {
+      snapshot!.refresh();
     }
   }
 
   syncCanvasSize();
 
   function uploadContent() {
-    if (!htmlInCanvas || !contentDirty) return;
+    if (!contentDirty) return;
     contentDirty = false;
     gl!.bindTexture(gl!.TEXTURE_2D, contentTexture);
     gl!.texImage2D(
@@ -627,7 +638,7 @@ export function createMagnify(
       gl!.RGBA,
       gl!.RGBA,
       gl!.UNSIGNED_BYTE,
-      source,
+      snapshot ? snapshot.canvas : source,
     );
     gl!.generateMipmap(gl!.TEXTURE_2D);
   }
@@ -715,7 +726,7 @@ export function createMagnify(
     gl!.uniform1i(uniforms.uContent, 0);
     gl!.uniform2f(uniforms.uResolution, output.width, output.height);
     gl!.uniform1f(uniforms.uMaxX, contentMaxX);
-    gl!.uniform1f(uniforms.uHasContent, htmlInCanvas ? 1 : 0);
+    gl!.uniform1f(uniforms.uHasContent, hasContent ? 1 : 0);
     gl!.uniform1f(uniforms.uDpr, dpr);
     gl!.uniform2f(uniforms.uCenter, cx, cy);
     gl!.uniform1f(uniforms.uRadius, R * dpr);
@@ -969,6 +980,7 @@ export function createMagnify(
       gl!.deleteShader(fragmentShader);
       gl!.deleteBuffer(quad);
       if (htmlInCanvas) paintable.onpaint = null;
+      snapshot?.destroy();
     },
   };
 }

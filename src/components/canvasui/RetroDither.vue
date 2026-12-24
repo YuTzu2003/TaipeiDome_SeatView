@@ -1,4 +1,5 @@
 <script lang="ts">
+import { createContentSnapshot } from "./content-snapshot.js";
 const canvasDimensionLimits = new WeakMap<WebGLRenderingContext | WebGL2RenderingContext, number>();
 
 function getCanvasPixelRatio(
@@ -299,6 +300,7 @@ uniform float uBase;
 uniform float uInvert;
 uniform float uScanlines;
 uniform float uMaxX;
+uniform float uOverlay;
 uniform sampler2D uTextMask;
 uniform int uPattern;
 uniform vec3 uTrail[${TRAIL_N}];
@@ -412,6 +414,13 @@ void main () {
 
   float apply = step(bayer(ivec2(cell)), mask);
 
+  // Without HTML-in-Canvas the live DOM stays visible below: only cover
+  // the pixels that are actually dithered.
+  if (uOverlay > 0.5 && apply < 0.5) {
+    outColor = vec4(0.0);
+    return;
+  }
+
   vec3 col = mix(content.rgb, dithered, apply);
   float alpha = mix(content.a, pixel.a, apply);
   outColor = vec4(col, alpha);
@@ -458,6 +467,14 @@ export function createRetroDither(
 
   let contentDirty = false;
   let wake = () => {};
+  let hasContent = htmlInCanvas;
+  const snapshot = htmlInCanvas
+    ? null
+    : createContentSnapshot(content, output, () => {
+        contentDirty = true;
+        hasContent = true;
+        wake();
+      });
 
   if (htmlInCanvas) {
     paintable.onpaint = () => {
@@ -633,6 +650,8 @@ export function createRetroDither(
         source.height = sourceHeight;
       }
       paintable.requestPaint!();
+    } else {
+      snapshot!.refresh();
     }
   }
 
@@ -685,7 +704,7 @@ export function createRetroDither(
   }
 
   function uploadContent() {
-    if (!htmlInCanvas || !contentDirty) return;
+    if (!contentDirty) return;
     contentDirty = false;
     gl!.bindTexture(gl!.TEXTURE_2D, contentTexture);
     gl!.texImage2D(
@@ -694,7 +713,7 @@ export function createRetroDither(
       gl!.RGBA,
       gl!.RGBA,
       gl!.UNSIGNED_BYTE,
-      source,
+      snapshot ? snapshot.canvas : source,
     );
   }
 
@@ -713,6 +732,7 @@ export function createRetroDither(
   }
 
   function render() {
+    if (!hasContent) return;
     uploadContent();
     uploadMask();
     gl!.useProgram(program);
@@ -753,6 +773,7 @@ export function createRetroDither(
     gl!.uniform3fv(uniforms["uTrail[0]"], trailData);
     gl!.uniform4fv(uniforms["uRipples[0]"], rippleData);
     gl!.uniform1f(uniforms.uMaxX, contentMaxX);
+    gl!.uniform1f(uniforms.uOverlay, htmlInCanvas ? 0 : 1);
     gl!.bindFramebuffer(gl!.FRAMEBUFFER, null);
     gl!.viewport(0, 0, output.width, output.height);
     gl!.drawArrays(gl!.TRIANGLE_STRIP, 0, 4);
@@ -927,6 +948,7 @@ export function createRetroDither(
       gl!.deleteShader(fragmentShader);
       gl!.deleteBuffer(quad);
       if (htmlInCanvas) paintable.onpaint = null;
+      snapshot?.destroy();
     },
   };
 }
